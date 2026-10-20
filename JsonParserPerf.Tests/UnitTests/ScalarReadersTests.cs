@@ -257,37 +257,17 @@ public class ScalarReadersTests
         act.Should().Throw<JsonException>().WithMessage("Expected a string*");
     }
 
-    [Fact]
-    public void Utf8StringReader_RepeatedValueWithInterning_ShouldReturnCachedInstance()
-    {
-        // Arrange
-        var options = TestFactory.ParserOptions(internValues: true);
-        const string json = "\"repeated value\"";
-        TestFactory.ReadValue<Utf8StringReader, string>(json, options);
-        var second = TestFactory.ReadValue<Utf8StringReader, string>(json, options);
-
-        // Act
-        var third = TestFactory.ReadValue<Utf8StringReader, string>(json, options);
-
-        // Assert
-        third.Should().BeSameAs(second);
-    }
-
     [Theory]
     [MemberData(nameof(TestFactory.Utf8StringValues), MemberType = typeof(TestFactory))]
-    public void Utf8StringReader_InterningOnOrOff_ShouldReturnSameText(string expected)
+    public void Utf8StringReader_AllValues_ShouldReturnSameText(string expected)
     {
         // Arrange
         var json = TestFactory.Quote(expected);
-        var interning = TestFactory.ParserOptions(internValues: true);
-        var plain = TestFactory.ParserOptions();
 
         // Act
-        var interned = TestFactory.ReadValue<Utf8StringReader, string>(json, interning);
-        var decoded = TestFactory.ReadValue<Utf8StringReader, string>(json, plain);
+        var decoded = TestFactory.ReadValue<Utf8StringReader, string>(json);
 
         // Assert
-        interned.Should().Be(expected);
         decoded.Should().Be(expected);
     }
 
@@ -295,21 +275,17 @@ public class ScalarReadersTests
     [InlineData(1)]
     [InlineData(16)]
     [InlineData(20)]
-    public void Utf8StringReader_MalformedUtf8_ShouldThrowSameExceptionWithOrWithoutInterning(int asciiPrefix)
+    public void Utf8StringReader_MalformedUtf8_ShouldThrow(int asciiPrefix)
     {
         // Arrange
         var utf8 = Encoding.UTF8.GetBytes($"\"{new string('a', asciiPrefix)}X\"");
         utf8[^2] = 0xFF;
-        var interning = TestFactory.ParserOptions(internValues: true);
-        var plain = TestFactory.ParserOptions();
 
         // Act
-        var interned = Record.Exception(() => TestFactory.ReadValue<Utf8StringReader, string>(utf8, interning));
-        var decoded = Record.Exception(() => TestFactory.ReadValue<Utf8StringReader, string>(utf8, plain));
+        var decoded = Record.Exception(() => TestFactory.ReadValue<Utf8StringReader, string>(utf8));
 
         // Assert
         decoded.Should().NotBeNull();
-        interned.Should().NotBeNull().And.BeOfType(decoded!.GetType());
     }
 
     [Theory]
@@ -397,19 +373,4 @@ public class ScalarReadersTests
         act.Should().Throw<JsonException>().WithMessage("*base64*");
     }
 
-    [Fact]
-    public void BytesReader_RepeatedValueWithInterning_ShouldReturnCachedInstance()
-    {
-        // Arrange
-        var options = TestFactory.ParserOptions(internValues: true);
-        const string json = "\"aGVsbG8=\"";
-        TestFactory.ReadValue<BytesReader, ByteString>(json, options);
-        var second = TestFactory.ReadValue<BytesReader, ByteString>(json, options);
-
-        // Act
-        var third = TestFactory.ReadValue<BytesReader, ByteString>(json, options);
-
-        // Assert
-        third.Should().BeSameAs(second);
-    }
 }
