@@ -16,6 +16,8 @@ public class DurationReaderTests
     [InlineData("1.000000001s", 1L, 1)]
     [InlineData("315576000000s", 315_576_000_000L, 0)]
     [InlineData("-315576000000s", -315_576_000_000L, 0)]
+    [InlineData("0001.5s", 1L, 500_000_000)]
+    [InlineData("0000000000000000000000000000001s", 1L, 0)]
     public void Read_ValidDuration_ShouldReturnSecondsAndNanos(string value, long seconds, int nanos)
     {
         // Arrange
@@ -43,6 +45,7 @@ public class DurationReaderTests
     [InlineData("1e3s")]
     [InlineData("--1s")]
     [InlineData("s")]
+    [InlineData("99999999999999999999999s")]
     public void Read_InvalidDuration_ShouldThrowJsonException(string value)
     {
         // Arrange
