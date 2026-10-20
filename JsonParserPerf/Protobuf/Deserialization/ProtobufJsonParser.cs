@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using System.Text.Json;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
@@ -14,7 +13,6 @@ internal sealed class ProtobufJsonParser<T> : IProtobufJsonParser
 {
     public static readonly ProtobufJsonParser<T> Instance = new();
 
-    private readonly Func<T> _create;
     private readonly MessageDescriptor _descriptor;
     private readonly ReadValueFunc<T>? _wellKnownParser;
 
@@ -22,8 +20,7 @@ internal sealed class ProtobufJsonParser<T> : IProtobufJsonParser
 
     private ProtobufJsonParser()
     {
-        _create = Expression.Lambda<Func<T>>(Expression.New(typeof(T))).Compile();
-        _descriptor = _create().Descriptor;
+        _descriptor = new T().Descriptor;
         _wellKnownParser = WellKnownReaderRegistry.ReaderOf<T>();
         ParseMessage = _wellKnownParser ?? ParseObject;
     }
@@ -58,7 +55,7 @@ internal sealed class ProtobufJsonParser<T> : IProtobufJsonParser
     private T ParseFields(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
         var fields = Fields;
-        var message = _create();
+        var message = new T();
         var next = 0;
         var seenOneofs = new SeenOneofs();
 

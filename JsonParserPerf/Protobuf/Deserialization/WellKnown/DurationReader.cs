@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Google.Protobuf.WellKnownTypes;
 using JsonParserPerf.Options;
@@ -37,12 +36,14 @@ internal struct DurationReader : IValueReader<Duration>
             whole = body[..dot];
         }
 
-        if (!long.TryParse(whole, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+        if (!JsonToken.TryParseDigits(whole, MaxSeconds, out var digits)
             || (dot >= 0 && !TryParseNanos(body[(dot + 1)..], out nanos))
-            || seconds > MaxSeconds || (seconds == MaxSeconds && nanos != 0))
+            || ((long)digits == MaxSeconds && nanos != 0))
         {
             throw Invalid();
         }
+
+        var seconds = (long)digits;
 
         if (negative)
         {
@@ -55,11 +56,13 @@ internal struct DurationReader : IValueReader<Duration>
 
     internal static bool TryParseNanos(ReadOnlySpan<byte> digits, out int nanos)
     {
-        nanos = 0;
-        if (digits.Length is 0 or > 9 || !int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out nanos))
+        if (digits.Length > 9 || !JsonToken.TryParseDigits(digits, 999_999_999, out var value))
         {
+            nanos = 0;
             return false;
         }
+
+        nanos = (int)value;
 
         for (var i = digits.Length; i < 9; i++)
         {

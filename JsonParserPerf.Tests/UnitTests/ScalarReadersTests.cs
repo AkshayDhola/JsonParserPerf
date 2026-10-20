@@ -313,6 +313,48 @@ public class ScalarReadersTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(300)]
+    public void Utf8StringReader_EscapedMalformedUtf8_ShouldThrowSameExceptionAsGetString(int asciiPrefix)
+    {
+        // Arrange
+        var utf8 = Encoding.UTF8.GetBytes($"\"\\u0061{new string('a', asciiPrefix)}X\"");
+        utf8[^2] = 0xFF;
+        var expected = Record.Exception(() =>
+        {
+            var reader = new Utf8JsonReader(utf8);
+            reader.Read();
+            reader.GetString();
+        });
+
+        // Act
+        var actual = Record.Exception(() => TestFactory.ReadValue<Utf8StringReader, string>(utf8));
+
+        // Assert
+        expected.Should().NotBeNull();
+        actual.Should().NotBeNull().And.BeOfType(expected!.GetType());
+    }
+
+    [Theory]
+    [InlineData("caf\\u00e9", "café")]
+    [InlineData("\\u65e5\\u672c \\ud83d\\ude42", "日本 🙂")]
+    [InlineData("a\\nb", "a\nb")]
+    public void Utf8StringReader_EscapedText_ShouldUnescape(string escaped, string expected)
+    {
+        // Arrange
+        var json = $"\"{escaped}\"";
+        var longJson = $"\"{new string('x', 300)}{escaped}\"";
+
+        // Act
+        var value = TestFactory.ReadValue<Utf8StringReader, string>(json);
+        var longValue = TestFactory.ReadValue<Utf8StringReader, string>(longJson);
+
+        // Assert
+        value.Should().Be(expected);
+        longValue.Should().Be(new string('x', 300) + expected);
+    }
+
+    [Theory]
     [InlineData("\"aGk=\"", "hi")]
     [InlineData("\"\\/w==\"", "ÿ")]
     public void BytesReader_ValidBase64_ShouldReturnBytes(string json, string expectedLatin1)

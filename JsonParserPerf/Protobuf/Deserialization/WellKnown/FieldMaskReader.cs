@@ -7,20 +7,32 @@ namespace JsonParserPerf.Protobuf.Deserialization.WellKnown;
 
 internal struct FieldMaskReader : IValueReader<FieldMask>
 {
+    private const int MaxStackChars = 256;
+
     public static JsonTokenType Token => JsonTokenType.String;
 
     public static FieldMask Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
         var mask = new FieldMask();
-        foreach (var path in reader.GetString()!.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        var remaining = reader.GetString().AsSpan();
+
+        // Same as Google: split on commas and drop empty paths, with no trimming.
+        while (!remaining.IsEmpty)
         {
-            mask.Paths.Add(ToSnakeCase(path));
+            var comma = remaining.IndexOf(',');
+            var path = comma < 0 ? remaining : remaining[..comma];
+            remaining = comma < 0 ? default : remaining[(comma + 1)..];
+
+            if (!path.IsEmpty)
+            {
+                mask.Paths.Add(ToSnakeCase(path));
+            }
         }
 
         return mask;
     }
 
-    private static string ToSnakeCase(string camel)
+    private static string ToSnakeCase(ReadOnlySpan<char> camel)
     {
         var upper = 0;
         foreach (var c in camel)
@@ -38,24 +50,25 @@ internal struct FieldMaskReader : IValueReader<FieldMask>
 
         if (upper == 0)
         {
-            return camel;
+            return new string(camel);
         }
 
-        return string.Create(camel.Length + upper, camel, static (snake, camel) =>
+        var length = camel.Length + upper;
+        var snake = length <= MaxStackChars ? stackalloc char[MaxStackChars] : new char[length];
+        var i = 0;
+        foreach (var c in camel)
         {
-            var i = 0;
-            foreach (var c in camel)
+            if (char.IsAsciiLetterUpper(c))
             {
-                if (char.IsAsciiLetterUpper(c))
-                {
-                    snake[i++] = '_';
-                    snake[i++] = char.ToLowerInvariant(c);
-                }
-                else
-                {
-                    snake[i++] = c;
-                }
+                snake[i++] = '_';
+                snake[i++] = char.ToLowerInvariant(c);
             }
-        });
+            else
+            {
+                snake[i++] = c;
+            }
+        }
+
+        return new string(snake[..length]);
     }
 }

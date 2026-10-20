@@ -1,6 +1,3 @@
-using System.Buffers;
-using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using Google.Protobuf.WellKnownTypes;
 using JsonParserPerf.Options;
@@ -13,6 +10,9 @@ internal struct TimestampReader : IValueReader<Timestamp>
     private const long MinSeconds = -62_135_596_800L;
 
     private const long MaxSeconds = 253_402_300_799L;
+
+    // DateOnly(1970, 1, 1).DayNumber
+    private const int UnixEpochDay = 719_162;
 
     public static JsonTokenType Token => JsonTokenType.String;
 
@@ -30,12 +30,18 @@ internal struct TimestampReader : IValueReader<Timestamp>
     {
         seconds = 0;
         nanos = 0;
-        Span<char> dateTimeText = stackalloc char[19];
 
+        // yyyy-MM-ddTHH:mm:ss, then optional fraction and the offset.
         if (utf8.Length < 20
-            || Ascii.ToUtf16(utf8[..19], dateTimeText, out _) != OperationStatus.Done
-            || !DateTime.TryParseExact(dateTimeText, "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture,
-                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var dateTime))
+            || utf8[4] != (byte)'-' || utf8[7] != (byte)'-' || utf8[10] != (byte)'T'
+            || utf8[13] != (byte)':' || utf8[16] != (byte)':'
+            || !JsonToken.TryParseDigits(utf8[..4], 9999, out var year) || year == 0
+            || !JsonToken.TryParseDigits(utf8.Slice(5, 2), 12, out var month) || month == 0
+            || !JsonToken.TryParseDigits(utf8.Slice(8, 2), 31, out var day) || day == 0
+            || day > (ulong)DateTime.DaysInMonth((int)year, (int)month)
+            || !JsonToken.TryParseDigits(utf8.Slice(11, 2), 23, out var hour)
+            || !JsonToken.TryParseDigits(utf8.Slice(14, 2), 59, out var minute)
+            || !JsonToken.TryParseDigits(utf8.Slice(17, 2), 59, out var second))
         {
             return false;
         }
@@ -57,7 +63,8 @@ internal struct TimestampReader : IValueReader<Timestamp>
             return false;
         }
 
-        seconds = ((dateTime.Ticks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerSecond) - offset;
+        var days = new DateOnly((int)year, (int)month, (int)day).DayNumber - UnixEpochDay;
+        seconds = (days * 86_400L) + (long)((hour * 3600) + (minute * 60) + second) - offset;
         return seconds is >= MinSeconds and <= MaxSeconds;
     }
 
@@ -70,13 +77,13 @@ internal struct TimestampReader : IValueReader<Timestamp>
         }
 
         if (utf8.Length != 6 || utf8[0] is not ((byte)'+' or (byte)'-') || utf8[3] != (byte)':'
-            || !int.TryParse(utf8.Slice(1, 2), NumberStyles.None, CultureInfo.InvariantCulture, out var hours) || hours > 23
-            || !int.TryParse(utf8.Slice(4, 2), NumberStyles.None, CultureInfo.InvariantCulture, out var minutes) || minutes > 59)
+            || !JsonToken.TryParseDigits(utf8.Slice(1, 2), 23, out var hours)
+            || !JsonToken.TryParseDigits(utf8.Slice(4, 2), 59, out var minutes))
         {
             return false;
         }
 
-        offset = (hours * 3600L) + (minutes * 60L);
+        offset = (long)((hours * 3600) + (minutes * 60));
         if (utf8[0] == (byte)'-')
         {
             offset = -offset;

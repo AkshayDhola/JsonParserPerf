@@ -19,6 +19,37 @@ public class FieldMaskReaderTests
         mask.Paths.Should().Equal("string_value_field", "timestamp_field", "plain");
     }
 
+    [Theory]
+    [InlineData("a, bC,,dE", new[] { "a", " b_c", "d_e" })]
+    [InlineData(",a,", new[] { "a" })]
+    public void Read_SeparatorsAndSpaces_ShouldMatchGoogleParser(string paths, string[] expected)
+    {
+        // Arrange
+        var json = TestFactory.Quote(paths);
+        var google = TestFactory.GoogleParser.Parse<FieldMask>(json);
+
+        // Act
+        var mask = TestFactory.ReadValue<FieldMaskReader, FieldMask>(json);
+
+        // Assert
+        mask.Paths.Should().Equal(expected);
+        mask.Paths.Should().Equal(google.Paths);
+    }
+
+    [Fact]
+    public void Read_LongCamelCasePath_ShouldReturnSnakeCasePath()
+    {
+        // Arrange
+        var camel = string.Concat(Enumerable.Repeat("abcD", 100));
+        var snake = string.Concat(Enumerable.Repeat("abc_d", 100));
+
+        // Act
+        var mask = TestFactory.ReadValue<FieldMaskReader, FieldMask>(TestFactory.Quote(camel));
+
+        // Assert
+        mask.Paths.Should().Equal(snake);
+    }
+
     [Fact]
     public void Read_EmptyString_ShouldReturnNoPaths()
     {

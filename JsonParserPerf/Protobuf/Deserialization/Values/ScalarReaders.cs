@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
@@ -106,6 +108,8 @@ internal struct BoolReader : IValueReader<bool>
 
 internal struct Utf8StringReader : IValueReader<string>
 {
+    private const int MaxStackBytes = 256;
+
     public static JsonTokenType Token => JsonTokenType.String;
 
     public static string Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
@@ -117,7 +121,7 @@ internal struct Utf8StringReader : IValueReader<string>
     {
         if (!JsonToken.TryGetRawBytes(reader, out var utf8))
         {
-            return reader.GetString()!;
+            return DecodeEscaped(ref reader);
         }
 
         if (options.StringCache is not { } cache)
@@ -142,7 +146,29 @@ internal struct Utf8StringReader : IValueReader<string>
             return Encoding.Latin1.GetString(utf8);
         }
 
+        // GetString throws on malformed UTF-8, where Encoding.UTF8 would substitute U+FFFD.
         return reader.GetString()!;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string DecodeEscaped(ref Utf8JsonReader reader)
+    {
+        // Unescaping never grows the value, so the raw length is enough. CopyString checks the UTF-8 it writes.
+        var length = JsonToken.RawLength(reader);
+        byte[]? rented = null;
+        var buffer = length <= MaxStackBytes
+            ? stackalloc byte[MaxStackBytes]
+            : rented = ArrayPool<byte>.Shared.Rent(length);
+
+        var utf8 = buffer[..reader.CopyString(buffer)];
+        var value = Ascii.IsValid(utf8) ? Encoding.Latin1.GetString(utf8) : Encoding.UTF8.GetString(utf8);
+
+        if (rented is not null)
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+
+        return value;
     }
 }
 
@@ -172,17 +198,13 @@ internal struct BytesReader : IValueReader<ByteString>
             return cached;
         }
 
-        ByteString bytes;
-        try
+        if (!reader.TryGetBytesFromBase64(out var decoded))
         {
-            // The array is freshly allocated and never shared, so wrapping it without a copy is safe.
-            bytes = UnsafeByteOperations.UnsafeWrap(reader.GetBytesFromBase64());
-        }
-        catch (FormatException ex)
-        {
-            throw new JsonException("Value is not valid base64 for a bytes field.", ex);
+            throw new JsonException("Value is not valid base64 for a bytes field.");
         }
 
+        // The array is freshly allocated and never shared, so wrapping it without a copy is safe.
+        var bytes = UnsafeByteOperations.UnsafeWrap(decoded);
         cache?.Add(base64, hash, bytes);
         return bytes;
     }

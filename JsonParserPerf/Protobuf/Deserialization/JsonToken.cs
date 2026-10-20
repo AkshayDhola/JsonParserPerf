@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Text;
 using System.Text.Json;
 using JsonParserPerf.Options;
 
@@ -35,9 +34,43 @@ internal static class JsonToken
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static byte[] Unescaped(in Utf8JsonReader reader)
+    private static ReadOnlySpan<byte> Unescaped(in Utf8JsonReader reader)
     {
-        return Encoding.UTF8.GetBytes(reader.GetString()!);
+        // Unescaping never grows the value, so the raw length is enough.
+        var buffer = new byte[RawLength(reader)];
+        return buffer.AsSpan(0, reader.CopyString(buffer));
+    }
+
+    public static int RawLength(in Utf8JsonReader reader)
+    {
+        return reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
+    }
+
+    // Plain ASCII digits only: no sign, no whitespace, at least one digit. Stops past max, so it never overflows.
+    public static bool TryParseDigits(ReadOnlySpan<byte> digits, ulong max, out ulong value)
+    {
+        value = 0;
+        if (digits.IsEmpty)
+        {
+            return false;
+        }
+
+        foreach (var b in digits)
+        {
+            var digit = (uint)(b - '0');
+            if (digit > 9)
+            {
+                return false;
+            }
+
+            value = (value * 10) + digit;
+            if (value > max)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public static bool TryReadNumber<T>(in Utf8JsonReader reader, out T value) where T : struct, INumberBase<T>
