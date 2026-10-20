@@ -124,19 +124,7 @@ internal struct Utf8StringReader : IValueReader<string>
             return DecodeEscaped(ref reader);
         }
 
-        if (options.StringCache is not { } cache)
-        {
-            return Decode(ref reader, utf8);
-        }
-
-        if (cache.TryGet(utf8, out var value, out var hash))
-        {
-            return value;
-        }
-
-        value = Decode(ref reader, utf8);
-        cache.Add(utf8, hash, value);
-        return value;
+        return Decode(ref reader, utf8);
     }
 
     private static string Decode(ref Utf8JsonReader reader, scoped ReadOnlySpan<byte> utf8)
@@ -184,28 +172,12 @@ internal struct BytesReader : IValueReader<ByteString>
             return ByteString.Empty;
         }
 
-        // A ByteString is immutable, so a repeated blob can hand back the one already decoded. Only an unescaped
-        // token is looked up, since its bytes are the key.
-        Utf8Cache<ByteString>? cache = null;
-        if (raw)
-        {
-            cache = options.BytesCache;
-        }
-
-        var hash = 0UL;
-        if (cache is not null && cache.TryGet(base64, out var cached, out hash))
-        {
-            return cached;
-        }
-
         if (!reader.TryGetBytesFromBase64(out var decoded))
         {
             throw new JsonException("Value is not valid base64 for a bytes field.");
         }
 
         // The array is freshly allocated and never shared, so wrapping it without a copy is safe.
-        var bytes = UnsafeByteOperations.UnsafeWrap(decoded);
-        cache?.Add(base64, hash, bytes);
-        return bytes;
+        return UnsafeByteOperations.UnsafeWrap(decoded);
     }
 }

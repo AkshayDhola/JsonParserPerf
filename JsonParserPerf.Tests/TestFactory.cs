@@ -30,10 +30,9 @@ public static class TestFactory
     private static readonly JsonSerializerOptions DefaultSerializerOptions = SerializerOptions();
 
     public static ProtobufParserOptions ParserOptions(
-        int recursionLimit = ProtobufParserOptions.DefaultRecursionLimit,
-        bool internValues = false)
+        int recursionLimit = ProtobufParserOptions.DefaultRecursionLimit)
     {
-        return new ProtobufParserOptions(Registry, recursionLimit, internValues);
+        return new ProtobufParserOptions(Registry, recursionLimit);
     }
 
     public static JsonSerializerOptions SerializerOptions(ProtobufParserOptions? parserOptions = null)
