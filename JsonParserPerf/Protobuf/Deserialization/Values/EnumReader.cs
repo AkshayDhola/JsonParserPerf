@@ -11,23 +11,22 @@ namespace JsonParserPerf.Protobuf.Deserialization.Values;
 internal struct EnumReader<TEnum> : IValueReader<TEnum>
     where TEnum : struct, Enum
 {
-    private static readonly byte[][] Names;
-
-    private static readonly int[] Numbers;
+    private static readonly Utf8NameTable Names;
 
     private static readonly bool NullIsValue = typeof(TEnum) == typeof(NullValue);
 
     static EnumReader()
     {
         var fields = typeof(TEnum).GetFields(BindingFlags.Public | BindingFlags.Static);
-        Names = new byte[fields.Length][];
-        Numbers = new int[fields.Length];
+        var entries = new (byte[], int)[fields.Length];
 
         for (var i = 0; i < fields.Length; i++)
         {
-            Names[i] = Encoding.UTF8.GetBytes(fields[i].GetCustomAttribute<OriginalNameAttribute>()?.Name ?? fields[i].Name);
-            Numbers[i] = (int)fields[i].GetRawConstantValue()!;
+            entries[i] = (Encoding.UTF8.GetBytes(fields[i].GetCustomAttribute<OriginalNameAttribute>()?.Name ?? fields[i].Name),
+                (int)fields[i].GetRawConstantValue()!);
         }
+
+        Names = new Utf8NameTable(entries);
     }
 
     public static TEnum Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
@@ -45,18 +44,7 @@ internal struct EnumReader<TEnum> : IValueReader<TEnum>
 
     private static int ReadName(ref Utf8JsonReader reader)
     {
-        var names = Names;
-        var value = JsonToken.UnescapedUtf8(reader, stackalloc byte[JsonToken.MaxStackBytes]);
-
-        for (var i = 0; i < names.Length; i++)
-        {
-            ReadOnlySpan<byte> name = names[i];
-            if (name.Length == value.Length && name[0] == value[0] && value.SequenceEqual(name))
-            {
-                return Numbers[i];
-            }
-        }
-
-        return 0;
+        var name = JsonToken.UnescapedUtf8(reader, stackalloc byte[JsonToken.MaxStackBytes]);
+        return Names.TryGetValue(name, out var number) ? number : 0;
     }
 }

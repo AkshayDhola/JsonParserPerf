@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
@@ -15,6 +17,7 @@ internal sealed class ProtobufJsonParser<T> : IProtobufJsonParser
 
     private readonly MessageDescriptor _descriptor;
     private readonly ReadValueFunc<T>? _wellKnownParser;
+    private readonly Utf8NameTable _names;
 
     private FieldBinding<T>[]? _fields;
 
@@ -22,12 +25,13 @@ internal sealed class ProtobufJsonParser<T> : IProtobufJsonParser
     {
         _descriptor = new T().Descriptor;
         _wellKnownParser = WellKnownReaderRegistry.ReaderOf<T>();
+        _names = BindNames(_descriptor);
         ParseMessage = _wellKnownParser ?? ParseObject;
     }
 
     public bool IsWellKnownType => _wellKnownParser is not null;
 
-    private ReadValueFunc<T> ParseMessage { get; }
+    internal ReadValueFunc<T> ParseMessage { get; }
 
     private FieldBinding<T>[] Fields => _fields ??= BindFields(_descriptor);
 
@@ -45,16 +49,23 @@ internal sealed class ProtobufJsonParser<T> : IProtobufJsonParser
     {
         if (reader.TokenType != JsonTokenType.StartObject)
         {
-            throw new JsonException($"Expected an object for '{_descriptor.FullName}' but found {reader.TokenType}.");
+            throw ExpectedObject(reader.TokenType);
         }
 
         JsonToken.CheckDepth(reader, options);
         return ParseFields(ref reader, options);
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private JsonException ExpectedObject(JsonTokenType found)
+    {
+        return new JsonException($"Expected an object for '{_descriptor.FullName}' but found {found}.");
+    }
+
     private T ParseFields(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
         var fields = Fields;
+        var names = _names;
         var message = new T();
         var next = 0;
         var seenOneofs = new SeenOneofs();
@@ -66,7 +77,7 @@ internal sealed class ProtobufJsonParser<T> : IProtobufJsonParser
                 return message;
             }
 
-            var index = FindField(ref reader, fields, next);
+            var index = FindField(ref reader, fields, names, next);
             reader.Read();
 
             if (index < 0)
@@ -81,56 +92,37 @@ internal sealed class ProtobufJsonParser<T> : IProtobufJsonParser
             // JSON may name one member of a oneof, a null one included; Google rejects a second, so this does too.
             if (field.OneofIndex >= 0 && !seenOneofs.TryAdd(field.OneofIndex))
             {
-                throw new JsonException(
-                    $"Multiple values given for the oneof '{_descriptor.Oneofs[field.OneofIndex].Name}' of '{_descriptor.FullName}'.");
+                throw DuplicateOneof(field.OneofIndex);
             }
 
             field.Read(ref reader, message, options);
         }
 
-        throw new JsonException($"Unexpected end of JSON while reading '{_descriptor.FullName}'.");
+        throw Truncated();
     }
 
-    private static int FindField(ref Utf8JsonReader reader, FieldBinding<T>[] fields, int expected)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private JsonException DuplicateOneof(int oneofIndex)
     {
-        var name = JsonToken.UnescapedUtf8(reader);
+        return new JsonException(
+            $"Multiple values given for the oneof '{_descriptor.Oneofs[oneofIndex].Name}' of '{_descriptor.FullName}'.");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private JsonException Truncated()
+    {
+        return new JsonException($"Unexpected end of JSON while reading '{_descriptor.FullName}'.");
+    }
+
+    private static int FindField(ref Utf8JsonReader reader, FieldBinding<T>[] fields, Utf8NameTable names, int expected)
+    {
+        var name = JsonToken.UnescapedUtf8(reader, stackalloc byte[JsonToken.MaxStackBytes]);
         if (expected < fields.Length && name.SequenceEqual(fields[expected].JsonName))
         {
             return expected;
         }
 
-        return FindFieldByName(name, fields, expected);
-    }
-
-    private static int FindFieldByName(ReadOnlySpan<byte> name, FieldBinding<T>[] fields, int start)
-    {
-        for (var i = start; i < fields.Length; i++)
-        {
-            if (NameMatches(name, fields[i]))
-            {
-                return i;
-            }
-        }
-
-        for (var i = 0; i < start && i < fields.Length; i++)
-        {
-            if (NameMatches(name, fields[i]))
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    private static bool NameMatches(ReadOnlySpan<byte> name, FieldBinding<T> field)
-    {
-        return name.Length > 0 && (NameEquals(name, field.JsonName) || NameEquals(name, field.ProtoName));
-    }
-
-    private static bool NameEquals(ReadOnlySpan<byte> name, byte[] candidate)
-    {
-        return candidate.Length == name.Length && candidate[0] == name[0] && name.SequenceEqual(candidate);
+        return names.TryGetValue(name, out var index) ? index : -1;
     }
 
     private static FieldBinding<T>[] BindFields(MessageDescriptor descriptor)
@@ -144,5 +136,20 @@ internal sealed class ProtobufJsonParser<T> : IProtobufJsonParser
         }
 
         return bindings;
+    }
+
+    // JSON and proto names map to the declaration index, the order BindFields uses.
+    private static Utf8NameTable BindNames(MessageDescriptor descriptor)
+    {
+        var fields = descriptor.Fields.InDeclarationOrder();
+        var entries = new (byte[], int)[fields.Count * 2];
+
+        for (var i = 0; i < fields.Count; i++)
+        {
+            entries[i * 2] = (Encoding.UTF8.GetBytes(fields[i].JsonName), i);
+            entries[i * 2 + 1] = (Encoding.UTF8.GetBytes(fields[i].Name), i);
+        }
+
+        return new Utf8NameTable(entries);
     }
 }
