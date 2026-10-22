@@ -13,7 +13,7 @@ internal struct DurationReader : IValueReader<Duration>
 
     public static Duration Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
-        var utf8 = JsonToken.UnescapedUtf8(reader);
+        var utf8 = JsonToken.UnescapedUtf8(reader, stackalloc byte[JsonToken.MaxStackBytes]);
         var negative = utf8.StartsWith("-"u8);
         var body = utf8;
         if (negative)

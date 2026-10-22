@@ -18,7 +18,7 @@ internal struct TimestampReader : IValueReader<Timestamp>
 
     public static Timestamp Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
-        if (!TryParse(JsonToken.UnescapedUtf8(reader), out var seconds, out var nanos))
+        if (!TryParse(JsonToken.UnescapedUtf8(reader, stackalloc byte[JsonToken.MaxStackBytes]), out var seconds, out var nanos))
         {
             throw new JsonException("Value is not an RFC 3339 timestamp in the range 0001-01-01 to 9999-12-31.");
         }

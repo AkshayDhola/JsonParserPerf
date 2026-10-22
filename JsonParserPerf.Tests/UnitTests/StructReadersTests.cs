@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Google.Protobuf.WellKnownTypes;
 using JsonParserPerf.Protobuf.Deserialization.WellKnown;
@@ -134,5 +135,19 @@ public class StructReadersTests
 
         // Assert
         act.Should().Throw<JsonException>().WithMessage("Expected an object*");
+    }
+
+    [Fact]
+    public void StructReader_MalformedUtf8Key_ShouldThrow()
+    {
+        // Arrange
+        var utf8 = Encoding.UTF8.GetBytes("""{"aX":1}""");
+        utf8[3] = 0xFF;
+
+        // Act
+        var decoded = Record.Exception(() => TestFactory.ReadValue<StructReader, Struct>(utf8));
+
+        // Assert
+        decoded.Should().NotBeNull();
     }
 }

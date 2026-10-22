@@ -64,6 +64,19 @@ public class EnumReaderTests
     }
 
     [Fact]
+    public void Read_NameInWrongCase_ShouldReturnDefault()
+    {
+        // Arrange
+        const string json = "\"top_level_enum_first\"";
+
+        // Act
+        var value = TestFactory.ReadValue<EnumReader<TopLevelEnum>, TopLevelEnum>(json);
+
+        // Assert
+        value.Should().Be(TopLevelEnum.Unspecified);
+    }
+
+    [Fact]
     public void Read_UnknownNumber_ShouldKeepNumber()
     {
         // Arrange

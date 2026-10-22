@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Google.Protobuf.WellKnownTypes;
 using JsonParserPerf.Protobuf.Deserialization.WellKnown;
@@ -100,5 +101,21 @@ public class FieldMaskReaderTests
 
         // Assert
         act.Should().Throw<JsonException>().WithMessage("Expected a string*");
+    }
+
+    [Theory]
+    [InlineData("aX")]
+    [InlineData("fooBaX")]
+    public void Read_MalformedUtf8_ShouldThrow(string path)
+    {
+        // Arrange
+        var utf8 = Encoding.UTF8.GetBytes($"\"{path}\"");
+        utf8[^2] = 0xFF;
+
+        // Act
+        var decoded = Record.Exception(() => TestFactory.ReadValue<FieldMaskReader, FieldMask>(utf8));
+
+        // Assert
+        decoded.Should().NotBeNull();
     }
 }
