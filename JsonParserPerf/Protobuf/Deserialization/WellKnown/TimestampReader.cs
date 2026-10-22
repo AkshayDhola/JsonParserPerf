@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Google.Protobuf.WellKnownTypes;
 using JsonParserPerf.Options;
@@ -18,7 +19,19 @@ internal struct TimestampReader : IValueReader<Timestamp>
 
     public static Timestamp Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
-        if (!TryParse(JsonToken.UnescapedUtf8(reader, stackalloc byte[JsonToken.MaxStackBytes]), out var seconds, out var nanos))
+        return JsonToken.TryGetRawBytes(reader, out var utf8) ? Parse(utf8) : ReadEscaped(ref reader);
+    }
+
+    // Kept apart so the scratch is not zeroed for every unescaped value.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Timestamp ReadEscaped(ref Utf8JsonReader reader)
+    {
+        return Parse(JsonToken.UnescapedUtf8(reader, stackalloc byte[JsonToken.MaxStackBytes]));
+    }
+
+    private static Timestamp Parse(ReadOnlySpan<byte> utf8)
+    {
+        if (!TryParse(utf8, out var seconds, out var nanos))
         {
             throw new JsonException("Value is not an RFC 3339 timestamp in the range 0001-01-01 to 9999-12-31.");
         }

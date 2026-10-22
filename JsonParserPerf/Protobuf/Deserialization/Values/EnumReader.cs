@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Google.Protobuf.Reflection;
@@ -39,12 +40,23 @@ internal struct EnumReader<TEnum> : IValueReader<TEnum>
         int number = reader.TokenType == JsonTokenType.String ?
             ReadName(ref reader) : Int32Reader.Read(ref reader, options);
         
-        return Unsafe.As<int, TEnum>(ref number);
+        return MemoryMarshal.Cast<int, TEnum>(new ReadOnlySpan<int>(in number))[0];
     }
 
     private static int ReadName(ref Utf8JsonReader reader)
     {
-        var name = JsonToken.UnescapedUtf8(reader, stackalloc byte[JsonToken.MaxStackBytes]);
+        return JsonToken.TryGetRawBytes(reader, out var name) ? Lookup(name) : ReadEscapedName(ref reader);
+    }
+
+    // Kept apart so the scratch is not zeroed for every unescaped name.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ReadEscapedName(ref Utf8JsonReader reader)
+    {
+        return Lookup(JsonToken.UnescapedUtf8(reader, stackalloc byte[JsonToken.MaxStackBytes]));
+    }
+
+    private static int Lookup(ReadOnlySpan<byte> name)
+    {
         return Names.TryGetValue(name, out var number) ? number : 0;
     }
 }
