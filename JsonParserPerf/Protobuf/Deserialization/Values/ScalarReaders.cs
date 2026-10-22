@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Text;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -169,12 +170,41 @@ internal struct BytesReader : IValueReader<ByteString>
             return ByteString.Empty;
         }
 
+        // The array is freshly allocated and never shared, so wrapping it without a copy is safe.
+        if (raw && TryDecodeExact(base64, out var exact))
+        {
+            return UnsafeByteOperations.UnsafeWrap(exact);
+        }
+
+        // Escaped, whitespace, or invalid input: the reader's decoder gives the same result and errors as before.
         if (!reader.TryGetBytesFromBase64(out var decoded))
         {
             throw new JsonException("Value is not valid base64 for a bytes field.");
         }
 
-        // The array is freshly allocated and never shared, so wrapping it without a copy is safe.
         return UnsafeByteOperations.UnsafeWrap(decoded);
+    }
+
+    // Decodes padded base64 straight into an exact-size array, skipping the reader's scratch buffer and copy.
+    private static bool TryDecodeExact(ReadOnlySpan<byte> base64, out byte[] bytes)
+    {
+        bytes = null!;
+        if (base64.Length % 4 != 0)
+        {
+            return false;
+        }
+
+        var padding = base64[^1] != (byte)'=' ? 0 : base64[^2] != (byte)'=' ? 1 : 2;
+        var length = (base64.Length / 4 * 3) - padding;
+        var buffer = new byte[length];
+
+        if (Base64.DecodeFromUtf8(base64, buffer, out var consumed, out var written) != OperationStatus.Done
+            || consumed != base64.Length || written != length)
+        {
+            return false;
+        }
+
+        bytes = buffer;
+        return true;
     }
 }
