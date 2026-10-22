@@ -21,6 +21,21 @@ public class MapTypesParityTests
         fromUtf8.Should().Be(expected);
     }
 
+    [Fact]
+    public void Deserialize_DuplicateMapKey_ShouldReplaceInPlaceLikeGoogleParser()
+    {
+        // Arrange
+        const string json = """{"stringKeyMap":{"a":"1","b":"2","a":"3"}}""";
+        var expected = TestFactory.GoogleParser.Parse<MapKeyTypes>(json);
+
+        // Act
+        var decoded = TestFactory.Deserialize<MapKeyTypes>(json);
+
+        // Assert
+        decoded.Should().Be(expected);
+        decoded!.StringKeyMap.Select(e => (e.Key, e.Value)).Should().Equal(("a", "3"), ("b", "2"));
+    }
+
     [Theory]
     [MemberData(nameof(TestFactory.InvalidMapKeyPayloads), MemberType = typeof(TestFactory))]
     public void Deserialize_InvalidMapKeyPayload_ShouldBeRejectedByBothParsers(string json)
