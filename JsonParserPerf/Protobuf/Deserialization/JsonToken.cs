@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -106,15 +107,46 @@ internal static class JsonToken
         return true;
     }
 
+    // Utf8Parser reads plain integers fast; exponents, decimals, and overflow take the exact INumber path.
+    public static bool TryReadInt32(in Utf8JsonReader reader, out int value)
+    {
+        var text = NumberText(reader);
+        return (Utf8Parser.TryParse(text, out value, out var consumed) && consumed == text.Length)
+               || int.TryParse(text, NumberStyle, CultureInfo.InvariantCulture, out value);
+    }
+
+    public static bool TryReadUInt32(in Utf8JsonReader reader, out uint value)
+    {
+        var text = NumberText(reader);
+        return (Utf8Parser.TryParse(text, out value, out var consumed) && consumed == text.Length)
+               || uint.TryParse(text, NumberStyle, CultureInfo.InvariantCulture, out value);
+    }
+
+    public static bool TryReadInt64(in Utf8JsonReader reader, out long value)
+    {
+        var text = NumberText(reader);
+        return (Utf8Parser.TryParse(text, out value, out var consumed) && consumed == text.Length)
+               || long.TryParse(text, NumberStyle, CultureInfo.InvariantCulture, out value);
+    }
+
+    public static bool TryReadUInt64(in Utf8JsonReader reader, out ulong value)
+    {
+        var text = NumberText(reader);
+        return (Utf8Parser.TryParse(text, out value, out var consumed) && consumed == text.Length)
+               || ulong.TryParse(text, NumberStyle, CultureInfo.InvariantCulture, out value);
+    }
+
     public static bool TryReadNumber<T>(in Utf8JsonReader reader, out T value) where T : struct, INumberBase<T>
     {
-        if (reader.TokenType is JsonTokenType.Number or JsonTokenType.String or JsonTokenType.PropertyName)
-        {
-            return T.TryParse(UnescapedUtf8(reader), NumberStyle, CultureInfo.InvariantCulture, out value);
-        }
+        return T.TryParse(NumberText(reader), NumberStyle, CultureInfo.InvariantCulture, out value);
+    }
 
-        value = default;
-        return false;
+    // Empty for tokens that cannot hold a number, which every parser rejects.
+    private static ReadOnlySpan<byte> NumberText(in Utf8JsonReader reader)
+    {
+        return reader.TokenType is JsonTokenType.Number or JsonTokenType.String or JsonTokenType.PropertyName
+            ? UnescapedUtf8(reader)
+            : default;
     }
 
     public static bool TryReadDouble(in Utf8JsonReader reader, out double value)
