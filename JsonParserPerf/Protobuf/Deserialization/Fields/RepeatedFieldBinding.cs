@@ -40,8 +40,10 @@ internal sealed class RepeatedFieldBinding<TMessage, TItem, TReader>(FieldDescri
         {
             if (reader.TokenType == JsonTokenType.EndArray)
             {
+                // Grow only: after warm-up the shared binding is no longer written, so parallel parses do not
+                // fight over its cache line.
                 var count = Math.Min(items.Count, MaxCapacityHint);
-                if (_lastCount != count)
+                if (count > _lastCount)
                 {
                     _lastCount = count;
                 }

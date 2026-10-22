@@ -25,8 +25,8 @@ public sealed class ProtobufJsonConverterFactory(ProtobufParserOptions options) 
 
     public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
     {
-        return _converters.GetOrAdd(typeToConvert.TypeHandle, handle => (JsonConverter)Activator.CreateInstance(
+        return _converters.GetOrAdd(typeToConvert.TypeHandle, static (handle, parserOptions) => (JsonConverter)Activator.CreateInstance(
             typeof(ProtobufJsonConverter<>).MakeGenericType(Type.GetTypeFromHandle(handle)!),
-            _options)!);
+            parserOptions)!, _options);
     }
 }
