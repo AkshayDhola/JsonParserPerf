@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
@@ -12,11 +11,8 @@ internal abstract class FieldBinding<TMessage>
 {
     protected FieldBinding(FieldDescriptor field)
     {
-        JsonName = Encoding.UTF8.GetBytes(field.JsonName);
         OneofIndex = field.ContainingOneof?.Index ?? -1;
     }
-
-    public byte[] JsonName { get; }
 
     public int OneofIndex { get; }
 
