@@ -11,9 +11,6 @@ namespace JsonParserPerf.Protobuf.Deserialization.WellKnown;
 
 internal struct AnyReader : IValueReader<Any>
 {
-    private const string TypeMember = "@type";
-    private const string ValueMember = "value";
-
     private static readonly ConcurrentDictionary<MessageDescriptor, IProtobufJsonParser> ParsersByDescriptor = new();
 
     public static JsonTokenType Token => JsonTokenType.StartObject;
@@ -36,20 +33,19 @@ internal struct AnyReader : IValueReader<Any>
         // Probe on a copy so a payload with @type elsewhere leaves the real reader untouched.
         var probe = reader;
 
-        if (!probe.Read() || probe.TokenType != JsonTokenType.PropertyName || !probe.ValueTextEquals(TypeMember)
+        if (!probe.Read() || probe.TokenType != JsonTokenType.PropertyName || !probe.ValueTextEquals("@type"u8)
             || !probe.Read() || probe.TokenType != JsonTokenType.String)
         {
             return false;
         }
 
-        // Through the interning cache, so the URL a payload repeats is not materialized again.
         var typeUrl = Utf8StringReader.ReadText(ref probe, options);
         var payloadParser = ResolvePayloadParser(typeUrl, options);
         IMessage payload;
 
         if (payloadParser.IsWellKnownType)
         {
-            if (!probe.Read() || probe.TokenType != JsonTokenType.PropertyName || !probe.ValueTextEquals(ValueMember)
+            if (!probe.Read() || probe.TokenType != JsonTokenType.PropertyName || !probe.ValueTextEquals("value"u8)
                 || !probe.Read())
             {
                 return false;
@@ -77,7 +73,7 @@ internal struct AnyReader : IValueReader<Any>
         using var document = JsonDocument.ParseValue(ref reader);
         var root = document.RootElement;
 
-        if (!root.TryGetProperty(TypeMember, out var typeMember) || typeMember.ValueKind != JsonValueKind.String)
+        if (!root.TryGetProperty("@type"u8, out var typeMember) || typeMember.ValueKind != JsonValueKind.String)
         {
             throw new JsonException("Any is missing its @type member.");
         }
@@ -90,7 +86,7 @@ internal struct AnyReader : IValueReader<Any>
         {
             if (payloadParser.IsWellKnownType)
             {
-                if (!root.TryGetProperty(ValueMember, out var valueMember))
+                if (!root.TryGetProperty("value"u8, out var valueMember))
                 {
                     throw new JsonException($"Any of type '{typeUrl}' is missing its value member.");
                 }
@@ -102,7 +98,7 @@ internal struct AnyReader : IValueReader<Any>
                 writer.WriteStartObject();
                 foreach (var property in root.EnumerateObject())
                 {
-                    if (!property.NameEquals(TypeMember))
+                    if (!property.NameEquals("@type"u8))
                     {
                         property.WriteTo(writer);
                     }
