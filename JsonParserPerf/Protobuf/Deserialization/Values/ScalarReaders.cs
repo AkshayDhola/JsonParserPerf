@@ -11,7 +11,7 @@ internal struct Int32Reader : IValueReader<int>
 {
     public static int Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
-        if (!JsonToken.TryReadNumber(reader, out int value))
+        if (!JsonToken.TryReadInt32(reader, out int value))
         {
             throw JsonToken.InvalidValue("int32");
         }
@@ -24,7 +24,7 @@ internal struct Int64Reader : IValueReader<long>
 {
     public static long Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
-        if (!JsonToken.TryReadNumber(reader, out long value))
+        if (!JsonToken.TryReadInt64(reader, out long value))
         {
             throw JsonToken.InvalidValue("int64");
         }
@@ -37,7 +37,7 @@ internal struct UInt32Reader : IValueReader<uint>
 {
     public static uint Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
-        if (!JsonToken.TryReadNumber(reader, out uint value))
+        if (!JsonToken.TryReadUInt32(reader, out uint value))
         {
             throw JsonToken.InvalidValue("uint32");
         }
@@ -50,7 +50,7 @@ internal struct UInt64Reader : IValueReader<ulong>
 {
     public static ulong Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
-        if (!JsonToken.TryReadNumber(reader, out ulong value))
+        if (!JsonToken.TryReadUInt64(reader, out ulong value))
         {
             throw JsonToken.InvalidValue("uint64");
         }
