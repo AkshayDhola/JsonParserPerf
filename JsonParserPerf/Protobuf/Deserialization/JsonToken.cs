@@ -149,9 +149,12 @@ internal static class JsonToken
             : default;
     }
 
+    // Utf8Parser reads plain decimals fast; anything it does not fully consume takes the exact INumber path.
     public static bool TryReadDouble(in Utf8JsonReader reader, out double value)
     {
-        if (!TryReadNumber(reader, out value))
+        var text = NumberText(reader);
+        if (!(Utf8Parser.TryParse(text, out value, out var consumed) && consumed == text.Length)
+            && !double.TryParse(text, NumberStyle, CultureInfo.InvariantCulture, out value))
         {
             return false;
         }
