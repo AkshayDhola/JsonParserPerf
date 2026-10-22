@@ -20,6 +20,33 @@ public class ProtobufJsonParserTests
     }
 
     [Fact]
+    public void ParseObject_ProtoNameAfterLastField_ShouldPopulateField()
+    {
+        // Arrange: after the last field the guessed entries are proto names, which must map back to their field.
+        const string json = """{"leafStringField":"a","leafInt32Field":7,"leaf_string_field":"b"}""";
+
+        // Act
+        var message = TestFactory.ParseObject<LeafMessage>(json);
+
+        // Assert
+        message.LeafStringField.Should().Be("b");
+        message.LeafInt32Field.Should().Be(7);
+    }
+
+    [Fact]
+    public void ParseObject_EscapedName_ShouldPopulateField()
+    {
+        // Arrange
+        const string json = """{"leaf\u0053tringField":"text"}""";
+
+        // Act
+        var message = TestFactory.ParseObject<LeafMessage>(json);
+
+        // Assert
+        message.LeafStringField.Should().Be("text");
+    }
+
+    [Fact]
     public void ParseObject_ProtoNames_ShouldPopulateFields()
     {
         // Arrange
