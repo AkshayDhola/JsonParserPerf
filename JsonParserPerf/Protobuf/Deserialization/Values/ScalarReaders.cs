@@ -108,8 +108,6 @@ internal struct BoolReader : IValueReader<bool>
 
 internal struct Utf8StringReader : IValueReader<string>
 {
-    private const int MaxStackBytes = 256;
-
     public static JsonTokenType Token => JsonTokenType.String;
 
     public static string Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
@@ -144,12 +142,11 @@ internal struct Utf8StringReader : IValueReader<string>
         // Unescaping never grows the value, so the raw length is enough. CopyString checks the UTF-8 it writes.
         var length = JsonToken.RawLength(reader);
         byte[]? rented = null;
-        var buffer = length <= MaxStackBytes
-            ? stackalloc byte[MaxStackBytes]
+        var buffer = length <= JsonToken.MaxStackBytes
+            ? stackalloc byte[JsonToken.MaxStackBytes]
             : rented = ArrayPool<byte>.Shared.Rent(length);
 
-        var utf8 = buffer[..reader.CopyString(buffer)];
-        var value = Ascii.IsValid(utf8) ? Encoding.Latin1.GetString(utf8) : Encoding.UTF8.GetString(utf8);
+        var value = JsonToken.DecodeUtf8(buffer[..reader.CopyString(buffer)]);
 
         if (rented is not null)
         {

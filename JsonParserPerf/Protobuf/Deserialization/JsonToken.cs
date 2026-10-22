@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
+using System.Text.Unicode;
 using JsonParserPerf.Options;
 
 namespace JsonParserPerf.Protobuf.Deserialization;
@@ -10,6 +12,9 @@ internal static class JsonToken
 {
     private const NumberStyles NumberStyle =
         NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
+
+    // Scratch size for short values (names, enums, timestamps, durations, field masks).
+    public const int MaxStackBytes = 256;
 
     public static bool TryGetRawBytes(in Utf8JsonReader reader, out ReadOnlySpan<byte> bytes)
     {
@@ -31,6 +36,34 @@ internal static class JsonToken
         }
 
         return Unescaped(reader);
+    }
+
+    // Raw bytes when unescaped; else unescapes into scratch, or onto the heap when scratch is too small.
+    public static ReadOnlySpan<byte> UnescapedUtf8(in Utf8JsonReader reader, Span<byte> scratch)
+    {
+        if (TryGetRawBytes(reader, out var bytes))
+        {
+            return bytes;
+        }
+
+        // Unescaping never grows the value, so the raw length is enough.
+        return RawLength(reader) <= scratch.Length ? scratch[..reader.CopyString(scratch)] : Unescaped(reader);
+    }
+
+    // Utf8JsonReader does not validate raw string bytes, so malformed UTF-8 is rejected here, not replaced.
+    public static string DecodeUtf8(ReadOnlySpan<byte> utf8)
+    {
+        if (Ascii.IsValid(utf8))
+        {
+            return Encoding.Latin1.GetString(utf8);
+        }
+
+        if (!Utf8.IsValid(utf8))
+        {
+            throw new JsonException("Value is not valid UTF-8.");
+        }
+
+        return Encoding.UTF8.GetString(utf8);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -110,11 +143,13 @@ internal static class JsonToken
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static JsonException InvalidValue(string type)
     {
         return new JsonException($"Value is not a valid protobuf {type}.");
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static JsonException UnexpectedToken(JsonTokenType expected, JsonTokenType found, string type)
     {
         var kind = expected switch
@@ -128,21 +163,25 @@ internal static class JsonToken
         return new JsonException($"Expected {kind} for {type} but found {found}.");
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static JsonException ExpectedArray(JsonTokenType found)
     {
         return new JsonException($"Expected an array for a repeated field but found {found}.");
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static JsonException ExpectedMap(JsonTokenType found)
     {
         return new JsonException($"Expected an object for a map field but found {found}.");
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static JsonException TruncatedRepeated()
     {
         return new JsonException("Unexpected end of JSON inside a repeated field.");
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static JsonException TruncatedMap()
     {
         return new JsonException("Unexpected end of JSON inside a map field.");

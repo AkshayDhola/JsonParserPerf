@@ -46,7 +46,7 @@ internal struct EnumReader<TEnum> : IValueReader<TEnum>
     private static int ReadName(ref Utf8JsonReader reader)
     {
         var names = Names;
-        var value = JsonToken.UnescapedUtf8(reader);
+        var value = JsonToken.UnescapedUtf8(reader, stackalloc byte[JsonToken.MaxStackBytes]);
 
         for (var i = 0; i < names.Length; i++)
         {

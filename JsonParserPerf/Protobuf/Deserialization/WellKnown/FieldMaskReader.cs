@@ -7,19 +7,17 @@ namespace JsonParserPerf.Protobuf.Deserialization.WellKnown;
 
 internal struct FieldMaskReader : IValueReader<FieldMask>
 {
-    private const int MaxStackChars = 256;
-
     public static JsonTokenType Token => JsonTokenType.String;
 
     public static FieldMask Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
         var mask = new FieldMask();
-        var remaining = reader.GetString().AsSpan();
+        var remaining = JsonToken.UnescapedUtf8(reader, stackalloc byte[JsonToken.MaxStackBytes]);
 
         // Same as Google: split on commas and drop empty paths, with no trimming.
         while (!remaining.IsEmpty)
         {
-            var comma = remaining.IndexOf(',');
+            var comma = remaining.IndexOf((byte)',');
             var path = comma < 0 ? remaining : remaining[..comma];
             remaining = comma < 0 ? default : remaining[(comma + 1)..];
 
@@ -32,17 +30,17 @@ internal struct FieldMaskReader : IValueReader<FieldMask>
         return mask;
     }
 
-    private static string ToSnakeCase(ReadOnlySpan<char> camel)
+    private static string ToSnakeCase(ReadOnlySpan<byte> camel)
     {
         var upper = 0;
-        foreach (var c in camel)
+        foreach (var b in camel)
         {
-            if (c == '_')
+            if (b == (byte)'_')
             {
                 throw new JsonException("Field mask paths must be camelCase, not snake_case.");
             }
 
-            if (char.IsAsciiLetterUpper(c))
+            if (char.IsAsciiLetterUpper((char)b))
             {
                 upper++;
             }
@@ -50,25 +48,25 @@ internal struct FieldMaskReader : IValueReader<FieldMask>
 
         if (upper == 0)
         {
-            return new string(camel);
+            return JsonToken.DecodeUtf8(camel);
         }
 
         var length = camel.Length + upper;
-        var snake = length <= MaxStackChars ? stackalloc char[MaxStackChars] : new char[length];
+        var snake = length <= JsonToken.MaxStackBytes ? stackalloc byte[JsonToken.MaxStackBytes] : new byte[length];
         var i = 0;
-        foreach (var c in camel)
+        foreach (var b in camel)
         {
-            if (char.IsAsciiLetterUpper(c))
+            if (char.IsAsciiLetterUpper((char)b))
             {
-                snake[i++] = '_';
-                snake[i++] = char.ToLowerInvariant(c);
+                snake[i++] = (byte)'_';
+                snake[i++] = (byte)(b | 0x20);
             }
             else
             {
-                snake[i++] = c;
+                snake[i++] = b;
             }
         }
 
-        return new string(snake[..length]);
+        return JsonToken.DecodeUtf8(snake[..length]);
     }
 }
