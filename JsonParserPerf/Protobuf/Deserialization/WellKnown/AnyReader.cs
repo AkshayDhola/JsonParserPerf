@@ -11,7 +11,7 @@ namespace JsonParserPerf.Protobuf.Deserialization.WellKnown;
 
 internal struct AnyReader : IValueReader<Any>
 {
-    private static readonly ConcurrentDictionary<MessageDescriptor, IProtobufJsonParser> ParsersByDescriptor = new();
+    private static readonly ConcurrentDictionary<RuntimeTypeHandle, IProtobufJsonParser> ParsersByTypeHandle = new();
 
     public static JsonTokenType Token => JsonTokenType.StartObject;
 
@@ -120,8 +120,8 @@ internal struct AnyReader : IValueReader<Any>
         var typeName = typeUrl[(typeUrl.LastIndexOf('/') + 1)..];
         var descriptor = options.TypeRegistry.Find(typeName)
                          ?? throw new JsonException($"Type '{typeUrl}' is not in the parser's type registry.");
-        return ParsersByDescriptor.GetOrAdd(descriptor, static d =>
-            (IProtobufJsonParser)typeof(ProtobufJsonParser<>).MakeGenericType(d.ClrType)
+        return ParsersByTypeHandle.GetOrAdd(descriptor.ClrType.TypeHandle, static h =>
+            (IProtobufJsonParser)typeof(ProtobufJsonParser<>).MakeGenericType(global::System.Type.GetTypeFromHandle(h)!)
                 .GetField(nameof(ProtobufJsonParser<Empty>.Instance))!.GetValue(null)!);
     }
 }
