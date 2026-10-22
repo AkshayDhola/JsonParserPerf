@@ -25,7 +25,7 @@ public sealed class ProtobufJsonConverter<T>(ProtobufParserOptions options) : Js
             return null;
         }
 
-        return (T)((IProtobufJsonParser)ProtobufJsonParser<T>.Instance).ParseMessage(ref reader, _options);
+        return ProtobufJsonParser<T>.Instance.ParseMessage(ref reader, _options);
     }
 
     public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
