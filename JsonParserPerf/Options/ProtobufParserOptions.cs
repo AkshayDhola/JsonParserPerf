@@ -1,5 +1,6 @@
 using Google.Protobuf.Reflection;
 using JsonParserPerf.Protobuf;
+using JsonParserPerf.Protobuf.Deserialization.WellKnown;
 
 namespace JsonParserPerf.Options;
 
@@ -12,6 +13,9 @@ public sealed class ProtobufParserOptions
     
     private readonly TypeRegistry? _typeRegistry;
     public TypeRegistry TypeRegistry => _typeRegistry ?? ProtobufTypeRegistry.FromLoadedAssemblies();
+
+    // Any type URLs this options' registry resolved.
+    internal AnyTypeCache AnyTypes { get; } = new();
     
     public ProtobufParserOptions(
         TypeRegistry typeRegistry,
