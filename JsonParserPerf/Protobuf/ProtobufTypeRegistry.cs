@@ -52,13 +52,13 @@ public static class ProtobufTypeRegistry
 
             return assembly.GetTypes();
         }
-        catch (ReflectionTypeLoadException ex)
+        catch (Exception ex) when (ex is ReflectionTypeLoadException or FileNotFoundException)
         {
-            return ex.Types;
-        }
-        catch (FileNotFoundException)
-        {
-            return [];
+            return ex switch
+            {
+                ReflectionTypeLoadException rtl => rtl.Types,
+                _ => Type.EmptyTypes
+            };
         }
     }
 }
