@@ -35,6 +35,6 @@ public class Utf8ParityTests
 
         // Assert
         decoded.Should().Be(expected);
-        decoded!.StringKeyMap.Should().ContainSingle().Which.Key.Should().Be(key);
+        decoded.StringKeyMap.Should().ContainSingle().Which.Key.Should().Be(key);
     }
 }

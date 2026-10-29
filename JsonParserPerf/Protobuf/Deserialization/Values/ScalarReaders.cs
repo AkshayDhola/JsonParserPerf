@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Buffers.Text;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
@@ -120,7 +119,7 @@ internal struct Utf8StringReader : IValueReader<string>
     {
         if (!JsonToken.TryGetRawBytes(reader, out var utf8))
         {
-            return DecodeEscaped(ref reader);
+            return reader.GetString()!;
         }
 
         return Decode(ref reader, utf8);
@@ -135,26 +134,6 @@ internal struct Utf8StringReader : IValueReader<string>
 
         // GetString throws on malformed UTF-8, where Encoding.UTF8 would substitute U+FFFD.
         return reader.GetString()!;
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static string DecodeEscaped(ref Utf8JsonReader reader)
-    {
-        // Unescaping never grows the value, so the raw length is enough. CopyString checks the UTF-8 it writes.
-        var length = JsonToken.RawLength(reader);
-        byte[]? rented = null;
-        var buffer = length <= JsonToken.MaxStackBytes
-            ? stackalloc byte[JsonToken.MaxStackBytes]
-            : rented = ArrayPool<byte>.Shared.Rent(length);
-
-        var value = JsonToken.DecodeUtf8(buffer[..reader.CopyString(buffer)]);
-
-        if (rented is not null)
-        {
-            ArrayPool<byte>.Shared.Return(rented);
-        }
-
-        return value;
     }
 }
 
@@ -193,8 +172,14 @@ internal struct BytesReader : IValueReader<ByteString>
         {
             return false;
         }
+        
+        var padding = 0;
 
-        var padding = base64[^1] != (byte)'=' ? 0 : base64[^2] != (byte)'=' ? 1 : 2;
+        if (base64[^1] == (byte)'=')
+        {
+            padding = base64[^2] == (byte)'=' ? 2 : 1;
+        }
+
         var length = (base64.Length / 4 * 3) - padding;
         var buffer = new byte[length];
 

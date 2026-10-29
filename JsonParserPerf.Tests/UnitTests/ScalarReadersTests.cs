@@ -308,7 +308,7 @@ public class ScalarReadersTests
 
         // Assert
         expected.Should().NotBeNull();
-        actual.Should().NotBeNull().And.BeOfType(expected!.GetType());
+        actual.Should().NotBeNull().And.BeOfType(expected.GetType());
     }
 
     [Theory]
