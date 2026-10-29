@@ -33,7 +33,7 @@ public class MapTypesParityTests
 
         // Assert
         decoded.Should().Be(expected);
-        decoded!.StringKeyMap.Select(e => (e.Key, e.Value)).Should().Equal(("a", "3"), ("b", "2"));
+        decoded.StringKeyMap.Select(e => (e.Key, e.Value)).Should().Equal(("a", "3"), ("b", "2"));
     }
 
     [Theory]

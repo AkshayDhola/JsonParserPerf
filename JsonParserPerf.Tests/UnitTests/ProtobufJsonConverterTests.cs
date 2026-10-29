@@ -51,10 +51,13 @@ public class ProtobufJsonConverterTests
     {
         // Arrange
         var converter = new ProtobufJsonConverter<LeafMessage>();
-        using var writer = new Utf8JsonWriter(new MemoryStream());
 
         // Act
-        var act = () => converter.Write(writer, new LeafMessage(), new JsonSerializerOptions());
+        var act = () =>
+        {
+            using var writer = new Utf8JsonWriter(new MemoryStream());
+            converter.Write(writer, new LeafMessage(), new JsonSerializerOptions());
+        };
 
         // Assert
         act.Should().Throw<NotSupportedException>().WithMessage("*JsonFormatter*");
