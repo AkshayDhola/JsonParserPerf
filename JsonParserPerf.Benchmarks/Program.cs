@@ -11,7 +11,6 @@ public static class Program
     public static void Main(string[] args)
     {
         var config = DefaultConfig.Instance
-            .AddJob(Job.Default.WithRuntime(CoreRuntime.Core80))
             .AddJob(Job.Default.WithRuntime(CoreRuntime.Core10_0));
 
         BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args, config);
