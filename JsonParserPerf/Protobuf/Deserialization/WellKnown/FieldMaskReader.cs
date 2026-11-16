@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using Google.Protobuf.WellKnownTypes;
 using JsonParserPerf.Options;
@@ -45,26 +46,54 @@ internal struct FieldMaskReader : IValueReader<FieldMask>
 
     private static string ToSnakeCase(ReadOnlySpan<byte> camel)
     {
-        var upper = 0;
-        foreach (var b in camel)
+        // Vectorized searches for '_' and the first capital; most paths are ASCII and are written straight
+        // into the string, with no scratch buffer to zero or decode.
+        if (camel.Contains((byte)'_'))
         {
-            if (b == (byte)'_')
-            {
-                throw new JsonException("Field mask paths must be camelCase, not snake_case.");
-            }
+            throw new JsonException("Field mask paths must be camelCase, not snake_case.");
+        }
 
+        var first = camel.IndexOfAnyInRange((byte)'A', (byte)'Z');
+        if (first < 0)
+        {
+            return JsonToken.DecodeUtf8(camel);
+        }
+
+        var upper = 0;
+        foreach (var b in camel[first..])
+        {
             if (char.IsAsciiLetterUpper((char)b))
             {
                 upper++;
             }
         }
 
-        if (upper == 0)
+        if (!Ascii.IsValid(camel))
         {
-            return JsonToken.DecodeUtf8(camel);
+            return ToSnakeCaseUtf8(camel, camel.Length + upper);
         }
 
-        var length = camel.Length + upper;
+        return string.Create(camel.Length + upper, camel, static (snake, ascii) =>
+        {
+            var i = 0;
+            foreach (var b in ascii)
+            {
+                if (char.IsAsciiLetterUpper((char)b))
+                {
+                    snake[i++] = '_';
+                    snake[i++] = (char)(b | 0x20);
+                }
+                else
+                {
+                    snake[i++] = (char)b;
+                }
+            }
+        });
+    }
+
+    // Non-ASCII paths go through UTF-8, so malformed bytes are rejected as they are elsewhere.
+    private static string ToSnakeCaseUtf8(ReadOnlySpan<byte> camel, int length)
+    {
         byte[]? rented = null;
         var snake = length <= JsonToken.MaxStackBytes
             ? stackalloc byte[JsonToken.MaxStackBytes]

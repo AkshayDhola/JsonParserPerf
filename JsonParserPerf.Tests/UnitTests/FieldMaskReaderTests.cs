@@ -37,6 +37,23 @@ public class FieldMaskReaderTests
         mask.Paths.Should().Equal(google.Paths);
     }
 
+    [Theory]
+    [InlineData("naïveField")]
+    [InlineData("crèmeBrûlée.côtéNord")]
+    [InlineData("münchen")]
+    public void Read_NonAsciiCamelCasePath_ShouldMatchGoogleParser(string path)
+    {
+        // Arrange
+        var json = TestFactory.Quote(path);
+        var google = TestFactory.GoogleParser.Parse<FieldMask>(json);
+
+        // Act
+        var mask = TestFactory.ReadValue<FieldMaskReader, FieldMask>(json);
+
+        // Assert
+        mask.Paths.Should().Equal(google.Paths);
+    }
+
     [Fact]
     public void Read_LongCamelCasePath_ShouldReturnSnakeCasePath()
     {
