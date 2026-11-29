@@ -33,7 +33,9 @@ internal sealed class MapFieldBinding<TMessage, TKey, TKeyReader, TValue, TValue
         }
 
         var entries = _get(message);
-        if (_lastCount > 0 && entries.Count == 0)
+
+        // Dictionary's smallest size is 3, so a smaller hint would change nothing.
+        if (_lastCount > 3 && entries.Count == 0)
         {
             MapFieldCapacity<TKey, TValue>.Dictionary?.Invoke(entries).EnsureCapacity(_lastCount);
         }
@@ -42,8 +44,10 @@ internal sealed class MapFieldBinding<TMessage, TKey, TKeyReader, TValue, TValue
         {
             if (reader.TokenType == JsonTokenType.EndObject)
             {
+                // Grow only: after warm-up the shared binding is no longer written, so parallel parses do not
+                // fight over its cache line.
                 var count = Math.Min(entries.Count, MaxCapacityHint);
-                if (_lastCount != count)
+                if (count > _lastCount)
                 {
                     _lastCount = count;
                 }

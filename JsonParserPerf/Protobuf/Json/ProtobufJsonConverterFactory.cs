@@ -8,7 +8,7 @@ namespace JsonParserPerf.Protobuf.Json;
 
 public sealed class ProtobufJsonConverterFactory(ProtobufParserOptions options) : JsonConverterFactory
 {
-    private readonly ConcurrentDictionary<Type, JsonConverter> _converters = new();
+    private readonly ConcurrentDictionary<RuntimeTypeHandle, JsonConverter> _converters = new();
     private readonly ProtobufParserOptions _options = options ?? throw new ArgumentNullException(nameof(options));
 
     public ProtobufJsonConverterFactory() : this(ProtobufParserOptions.Default)
@@ -25,8 +25,8 @@ public sealed class ProtobufJsonConverterFactory(ProtobufParserOptions options) 
 
     public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
     {
-        return _converters.GetOrAdd(typeToConvert, type => (JsonConverter)Activator.CreateInstance(
-            typeof(ProtobufJsonConverter<>).MakeGenericType(type),
-            _options)!);
+        return _converters.GetOrAdd(typeToConvert.TypeHandle, static (handle, parserOptions) => (JsonConverter)Activator.CreateInstance(
+            typeof(ProtobufJsonConverter<>).MakeGenericType(Type.GetTypeFromHandle(handle)!),
+            parserOptions)!, _options);
     }
 }

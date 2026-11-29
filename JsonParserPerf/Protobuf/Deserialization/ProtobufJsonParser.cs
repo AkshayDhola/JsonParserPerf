@@ -1,4 +1,6 @@
-using System.Linq.Expressions;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
@@ -14,23 +16,29 @@ internal sealed class ProtobufJsonParser<T> : IProtobufJsonParser
 {
     public static readonly ProtobufJsonParser<T> Instance = new();
 
-    private readonly Func<T> _create;
     private readonly MessageDescriptor _descriptor;
     private readonly ReadValueFunc<T>? _wellKnownParser;
+    private readonly Utf8NameTable _names;
+
+    // new T() in shared generic code goes through Activator; an emitted delegate is about twice as fast.
+    private readonly Func<T> _create;
 
     private FieldBinding<T>[]? _fields;
 
     private ProtobufJsonParser()
     {
-        _create = Expression.Lambda<Func<T>>(Expression.New(typeof(T))).Compile();
-        _descriptor = _create().Descriptor;
+        _descriptor = new T().Descriptor;
         _wellKnownParser = WellKnownReaderRegistry.ReaderOf<T>();
+        _names = BindNames(_descriptor);
         ParseMessage = _wellKnownParser ?? ParseObject;
+
+        // Well-known types have their own readers and never build through ParseFields.
+        _create = _wellKnownParser is null && RuntimeFeature.IsDynamicCodeSupported ? EmitCreate() : static () => new T();
     }
 
     public bool IsWellKnownType => _wellKnownParser is not null;
 
-    private ReadValueFunc<T> ParseMessage { get; }
+    internal ReadValueFunc<T> ParseMessage { get; }
 
     private FieldBinding<T>[] Fields => _fields ??= BindFields(_descriptor);
 
@@ -48,16 +56,23 @@ internal sealed class ProtobufJsonParser<T> : IProtobufJsonParser
     {
         if (reader.TokenType != JsonTokenType.StartObject)
         {
-            throw new JsonException($"Expected an object for '{_descriptor.FullName}' but found {reader.TokenType}.");
+            throw ExpectedObject(reader.TokenType);
         }
 
         JsonToken.CheckDepth(reader, options);
         return ParseFields(ref reader, options);
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private JsonException ExpectedObject(JsonTokenType found)
+    {
+        return new JsonException($"Expected an object for '{_descriptor.FullName}' but found {found}.");
+    }
+
     private T ParseFields(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
         var fields = Fields;
+        var names = _names;
         var message = _create();
         var next = 0;
         var seenOneofs = new SeenOneofs();
@@ -69,7 +84,7 @@ internal sealed class ProtobufJsonParser<T> : IProtobufJsonParser
                 return message;
             }
 
-            var index = FindField(ref reader, fields, next);
+            var index = FindField(ref reader, names, next);
             reader.Read();
 
             if (index < 0)
@@ -84,61 +99,70 @@ internal sealed class ProtobufJsonParser<T> : IProtobufJsonParser
             // JSON may name one member of a oneof, a null one included; Google rejects a second, so this does too.
             if (field.OneofIndex >= 0 && !seenOneofs.TryAdd(field.OneofIndex))
             {
-                throw new JsonException(
-                    $"Multiple values given for the oneof '{_descriptor.Oneofs[field.OneofIndex].Name}' of '{_descriptor.FullName}'.");
+                throw DuplicateOneof(field.OneofIndex);
             }
 
             field.Read(ref reader, message, options);
         }
 
-        throw new JsonException($"Unexpected end of JSON while reading '{_descriptor.FullName}'.");
+        throw Truncated();
     }
 
-    private static int FindField(ref Utf8JsonReader reader, FieldBinding<T>[] fields, int expected)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private JsonException DuplicateOneof(int oneofIndex)
     {
-        var name = JsonToken.UnescapedUtf8(reader);
-        if (expected < fields.Length && name.SequenceEqual(fields[expected].JsonName))
+        return new JsonException(
+            $"Multiple values given for the oneof '{_descriptor.Oneofs[oneofIndex].Name}' of '{_descriptor.FullName}'.");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private JsonException Truncated()
+    {
+        return new JsonException($"Unexpected end of JSON while reading '{_descriptor.FullName}'.");
+    }
+
+    private static int FindField(ref Utf8JsonReader reader, Utf8NameTable names, int expected)
+    {
+        if (!JsonToken.TryGetRawBytes(reader, out var name))
         {
-            return expected;
+            return FindEscapedField(ref reader, names);
         }
 
-        return FindFieldByName(name, fields, expected);
-    }
-
-    private static int FindFieldByName(ReadOnlySpan<byte> name, FieldBinding<T>[] fields, int start)
-    {
-        for (var i = start; i < fields.Length; i++)
+        // Entry i is the JSON name of field i, so JSON in field order hits here without hashing. JsonFormatter omits
+        // default values, so the next one or two fields are tried too.
+        if (names.TryGetValueAt(expected, name, out var index)
+            || names.TryGetValueAt(expected + 1, name, out index)
+            || names.TryGetValueAt(expected + 2, name, out index))
         {
-            if (NameMatches(name, fields[i]))
-            {
-                return i;
-            }
+            return index;
         }
 
-        for (var i = 0; i < start && i < fields.Length; i++)
-        {
-            if (NameMatches(name, fields[i]))
-            {
-                return i;
-            }
-        }
-
-        return -1;
+        return names.TryGetValue(name, out index) ? index : -1;
     }
 
-    private static bool NameMatches(ReadOnlySpan<byte> name, FieldBinding<T> field)
+    // Kept apart so the scratch is not zeroed for every unescaped name.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int FindEscapedField(ref Utf8JsonReader reader, Utf8NameTable names)
     {
-        return name.Length > 0 && (NameEquals(name, field.JsonName) || NameEquals(name, field.ProtoName));
+        var name = JsonToken.UnescapedUtf8(reader, stackalloc byte[JsonToken.MaxStackBytes]);
+        return names.TryGetValue(name, out var index) ? index : -1;
     }
 
-    private static bool NameEquals(ReadOnlySpan<byte> name, byte[] candidate)
+    // DynamicMethod costs far less to build than an Expression lambda, and runs as fast. Closed over null, so the
+    // call skips the shuffle thunk of an open static delegate.
+    private static Func<T> EmitCreate()
     {
-        return candidate.Length == name.Length && candidate[0] == name[0] && name.SequenceEqual(candidate);
+        var method = new DynamicMethod("Create", typeof(T), [typeof(object)], typeof(T).Module, skipVisibility: true);
+        var il = method.GetILGenerator();
+        il.Emit(OpCodes.Newobj, typeof(T).GetConstructor(Type.EmptyTypes)!);
+        il.Emit(OpCodes.Ret);
+        return method.CreateDelegate<Func<T>>(null);
     }
 
+    // Field-number order, the order JsonFormatter writes, so the expected-next guess in FindField hits.
     private static FieldBinding<T>[] BindFields(MessageDescriptor descriptor)
     {
-        var fields = descriptor.Fields.InDeclarationOrder();
+        var fields = descriptor.Fields.InFieldNumberOrder();
         var bindings = new FieldBinding<T>[fields.Count];
 
         for (var i = 0; i < bindings.Length; i++)
@@ -147,5 +171,21 @@ internal sealed class ProtobufJsonParser<T> : IProtobufJsonParser
         }
 
         return bindings;
+    }
+
+    // JSON and proto names map to the field index, the order BindFields uses. JSON names come first, so entry i
+    // is the JSON name of field i.
+    private static Utf8NameTable BindNames(MessageDescriptor descriptor)
+    {
+        var fields = descriptor.Fields.InFieldNumberOrder();
+        var entries = new (byte[], int)[fields.Count * 2];
+
+        for (var i = 0; i < fields.Count; i++)
+        {
+            entries[i] = (Encoding.UTF8.GetBytes(fields[i].JsonName), i);
+            entries[fields.Count + i] = (Encoding.UTF8.GetBytes(fields[i].Name), i);
+        }
+
+        return new Utf8NameTable(entries);
     }
 }

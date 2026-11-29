@@ -7,6 +7,20 @@ namespace JsonParserPerf.Tests.UnitTests;
 
 public class DurationReaderTests
 {
+    [Fact]
+    public void Read_EscapedDuration_ShouldReturnSecondsAndNanos()
+    {
+        // Arrange
+        const string json = "\"1.5\\u0073\"";
+
+        // Act
+        var duration = TestFactory.ReadValue<DurationReader, Duration>(json);
+
+        // Assert
+        duration.Seconds.Should().Be(1L);
+        duration.Nanos.Should().Be(500_000_000);
+    }
+
     [Theory]
     [InlineData("1.500s", 1L, 500_000_000)]
     [InlineData("0s", 0L, 0)]
@@ -16,6 +30,8 @@ public class DurationReaderTests
     [InlineData("1.000000001s", 1L, 1)]
     [InlineData("315576000000s", 315_576_000_000L, 0)]
     [InlineData("-315576000000s", -315_576_000_000L, 0)]
+    [InlineData("0001.5s", 1L, 500_000_000)]
+    [InlineData("0000000000000000000000000000001s", 1L, 0)]
     public void Read_ValidDuration_ShouldReturnSecondsAndNanos(string value, long seconds, int nanos)
     {
         // Arrange
@@ -43,6 +59,7 @@ public class DurationReaderTests
     [InlineData("1e3s")]
     [InlineData("--1s")]
     [InlineData("s")]
+    [InlineData("99999999999999999999999s")]
     public void Read_InvalidDuration_ShouldThrowJsonException(string value)
     {
         // Arrange

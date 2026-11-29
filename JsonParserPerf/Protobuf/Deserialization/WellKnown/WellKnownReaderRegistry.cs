@@ -64,7 +64,7 @@ internal static class WellKnownReaderRegistry
         where T : class, IMessage<T>, new()
         where TReader : struct, IValueReader<T>
     {
-        ReadValueFunc<T> read = (ref Utf8JsonReader r, ProtobufParserOptions o) => ValueReader.Read<TReader, T>(ref r, o);
+        ReadValueFunc<T> read = ValueReader.Read<TReader, T>;
         readers.Add(typeof(T), (typeof(TReader), read));
     }
 
@@ -72,7 +72,12 @@ internal static class WellKnownReaderRegistry
         where T : class, IMessage<T>, new()
         where TReader : struct, IValueReader<TValue>
     {
-        ReadValueFunc<T> read = (ref Utf8JsonReader r, ProtobufParserOptions o) => wrap(ValueReader.Read<TReader, TValue>(ref r, o));
+        ReadValueFunc<T> read = ReadWrapped;
         readers.Add(typeof(T), (null, read));
+
+        T ReadWrapped(ref Utf8JsonReader reader, ProtobufParserOptions options)
+        {
+            return wrap(ValueReader.Read<TReader, TValue>(ref reader, options));
+        }
     }
 }

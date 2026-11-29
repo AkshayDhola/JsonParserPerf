@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Buffers.Text;
 using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
@@ -9,7 +11,7 @@ internal struct Int32Reader : IValueReader<int>
 {
     public static int Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
-        if (!JsonToken.TryReadNumber(reader, out int value))
+        if (!JsonToken.TryReadInt32(reader, out int value))
         {
             throw JsonToken.InvalidValue("int32");
         }
@@ -22,7 +24,7 @@ internal struct Int64Reader : IValueReader<long>
 {
     public static long Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
-        if (!JsonToken.TryReadNumber(reader, out long value))
+        if (!JsonToken.TryReadInt64(reader, out long value))
         {
             throw JsonToken.InvalidValue("int64");
         }
@@ -35,7 +37,7 @@ internal struct UInt32Reader : IValueReader<uint>
 {
     public static uint Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
-        if (!JsonToken.TryReadNumber(reader, out uint value))
+        if (!JsonToken.TryReadUInt32(reader, out uint value))
         {
             throw JsonToken.InvalidValue("uint32");
         }
@@ -48,7 +50,7 @@ internal struct UInt64Reader : IValueReader<ulong>
 {
     public static ulong Read(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
-        if (!JsonToken.TryReadNumber(reader, out ulong value))
+        if (!JsonToken.TryReadUInt64(reader, out ulong value))
         {
             throw JsonToken.InvalidValue("uint64");
         }
@@ -120,19 +122,7 @@ internal struct Utf8StringReader : IValueReader<string>
             return reader.GetString()!;
         }
 
-        if (options.StringCache is not { } cache)
-        {
-            return Decode(ref reader, utf8);
-        }
-
-        if (cache.TryGet(utf8, out var value, out var hash))
-        {
-            return value;
-        }
-
-        value = Decode(ref reader, utf8);
-        cache.Add(utf8, hash, value);
-        return value;
+        return Decode(ref reader, utf8);
     }
 
     private static string Decode(ref Utf8JsonReader reader, scoped ReadOnlySpan<byte> utf8)
@@ -142,6 +132,7 @@ internal struct Utf8StringReader : IValueReader<string>
             return Encoding.Latin1.GetString(utf8);
         }
 
+        // GetString throws on malformed UTF-8, where Encoding.UTF8 would substitute U+FFFD.
         return reader.GetString()!;
     }
 }
@@ -158,32 +149,47 @@ internal struct BytesReader : IValueReader<ByteString>
             return ByteString.Empty;
         }
 
-        // A ByteString is immutable, so a repeated blob can hand back the one already decoded. Only an unescaped
-        // token is looked up, since its bytes are the key.
-        Utf8Cache<ByteString>? cache = null;
-        if (raw)
+        // The array is freshly allocated and never shared, so wrapping it without a copy is safe.
+        if (raw && TryDecodeExact(base64, out var exact))
         {
-            cache = options.BytesCache;
+            return UnsafeByteOperations.UnsafeWrap(exact);
         }
 
-        var hash = 0UL;
-        if (cache is not null && cache.TryGet(base64, out var cached, out hash))
+        // Escaped, whitespace, or invalid input: the reader's decoder gives the same result and errors as before.
+        if (!reader.TryGetBytesFromBase64(out var decoded))
         {
-            return cached;
+            throw new JsonException("Value is not valid base64 for a bytes field.");
         }
 
-        ByteString bytes;
-        try
+        return UnsafeByteOperations.UnsafeWrap(decoded);
+    }
+
+    // Decodes padded base64 straight into an exact-size array, skipping the reader's scratch buffer and copy.
+    private static bool TryDecodeExact(ReadOnlySpan<byte> base64, out byte[] bytes)
+    {
+        bytes = null!;
+        if (base64.Length % 4 != 0)
         {
-            // The array is freshly allocated and never shared, so wrapping it without a copy is safe.
-            bytes = UnsafeByteOperations.UnsafeWrap(reader.GetBytesFromBase64());
+            return false;
         }
-        catch (FormatException ex)
+        
+        var padding = 0;
+
+        if (base64[^1] == (byte)'=')
         {
-            throw new JsonException("Value is not valid base64 for a bytes field.", ex);
+            padding = base64[^2] == (byte)'=' ? 2 : 1;
         }
 
-        cache?.Add(base64, hash, bytes);
-        return bytes;
+        var length = (base64.Length / 4 * 3) - padding;
+        var buffer = new byte[length];
+
+        if (Base64.DecodeFromUtf8(base64, buffer, out var consumed, out var written) != OperationStatus.Done
+            || consumed != base64.Length || written != length)
+        {
+            return false;
+        }
+
+        bytes = buffer;
+        return true;
     }
 }

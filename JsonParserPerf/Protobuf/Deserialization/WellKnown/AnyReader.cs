@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Google.Protobuf;
@@ -11,10 +10,7 @@ namespace JsonParserPerf.Protobuf.Deserialization.WellKnown;
 
 internal struct AnyReader : IValueReader<Any>
 {
-    private const string TypeMember = "@type";
-    private const string ValueMember = "value";
-
-    private static readonly ConcurrentDictionary<MessageDescriptor, IProtobufJsonParser> ParsersByDescriptor = new();
+    private static readonly ConcurrentDictionary<RuntimeTypeHandle, IProtobufJsonParser> ParsersByTypeHandle = new();
 
     public static JsonTokenType Token => JsonTokenType.StartObject;
 
@@ -26,7 +22,7 @@ internal struct AnyReader : IValueReader<Any>
             return any;
         }
 
-        return ReadBuffered(ref reader, options);
+        return ReadScanned(ref reader, options);
     }
 
     private static bool TryReadTypeFirst(ref Utf8JsonReader reader, ProtobufParserOptions options, out Any any)
@@ -36,20 +32,18 @@ internal struct AnyReader : IValueReader<Any>
         // Probe on a copy so a payload with @type elsewhere leaves the real reader untouched.
         var probe = reader;
 
-        if (!probe.Read() || probe.TokenType != JsonTokenType.PropertyName || !probe.ValueTextEquals(TypeMember)
+        if (!probe.Read() || probe.TokenType != JsonTokenType.PropertyName || !probe.ValueTextEquals("@type"u8)
             || !probe.Read() || probe.TokenType != JsonTokenType.String)
         {
             return false;
         }
 
-        // Through the interning cache, so the URL a payload repeats is not materialized again.
-        var typeUrl = Utf8StringReader.ReadText(ref probe, options);
-        var payloadParser = ResolvePayloadParser(typeUrl, options);
+        var payloadParser = ResolvePayloadParser(ref probe, options, out var typeUrl);
         IMessage payload;
 
         if (payloadParser.IsWellKnownType)
         {
-            if (!probe.Read() || probe.TokenType != JsonTokenType.PropertyName || !probe.ValueTextEquals(ValueMember)
+            if (!probe.Read() || probe.TokenType != JsonTokenType.PropertyName || !probe.ValueTextEquals("value"u8)
                 || !probe.Read())
             {
                 return false;
@@ -72,51 +66,87 @@ internal struct AnyReader : IValueReader<Any>
         return true;
     }
 
-    private static Any ReadBuffered(ref Utf8JsonReader reader, ProtobufParserOptions options)
+    // @type is not first: find it, and the value of a well-known payload, on a copy, then parse in place.
+    private static Any ReadScanned(ref Utf8JsonReader reader, ProtobufParserOptions options)
     {
-        using var document = JsonDocument.ParseValue(ref reader);
-        var root = document.RootElement;
+        var scan = reader;
+        var value = scan;
+        var hasValue = false;
+        string? typeUrl = null;
+        IProtobufJsonParser? payloadParser = null;
 
-        if (!root.TryGetProperty(TypeMember, out var typeMember) || typeMember.ValueKind != JsonValueKind.String)
+        while (scan.Read() && scan.TokenType == JsonTokenType.PropertyName)
         {
-            throw new JsonException("Any is missing its @type member.");
-        }
-
-        var typeUrl = typeMember.GetString()!;
-        var payloadParser = ResolvePayloadParser(typeUrl, options);
-
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
-        {
-            if (payloadParser.IsWellKnownType)
+            if (scan.ValueTextEquals("@type"u8))
             {
-                if (!root.TryGetProperty(ValueMember, out var valueMember))
+                if (!scan.Read() || scan.TokenType != JsonTokenType.String)
                 {
-                    throw new JsonException($"Any of type '{typeUrl}' is missing its value member.");
+                    throw MissingType();
                 }
 
-                valueMember.WriteTo(writer);
+                payloadParser = ResolvePayloadParser(ref scan, options, out typeUrl);
+                continue;
             }
-            else
-            {
-                writer.WriteStartObject();
-                foreach (var property in root.EnumerateObject())
-                {
-                    if (!property.NameEquals(TypeMember))
-                    {
-                        property.WriteTo(writer);
-                    }
-                }
 
-                writer.WriteEndObject();
+            var isValue = scan.ValueTextEquals("value"u8);
+            scan.Read();
+            if (isValue)
+            {
+                value = scan;
+                hasValue = true;
             }
+
+            scan.Skip();
         }
 
-        var payloadJson = new Utf8JsonReader(buffer.WrittenSpan);
-        payloadJson.Read();
-        var payload = payloadParser.ParseMessage(ref payloadJson, options);
+        if (payloadParser is null || typeUrl is null)
+        {
+            throw MissingType();
+        }
+
+        IMessage payload;
+        if (payloadParser.IsWellKnownType)
+        {
+            if (!hasValue)
+            {
+                throw new JsonException($"Any of type '{typeUrl}' is missing its value member.");
+            }
+
+            payload = payloadParser.ParseMessage(ref value, options);
+            reader.Skip();
+        }
+        else
+        {
+            // @type is not a field name, so the payload parser skips it like any unknown member.
+            payload = payloadParser.ParseFields(ref reader, options);
+        }
 
         return new Any { TypeUrl = typeUrl, Value = payload.ToByteString() };
+    }
+
+    private static JsonException MissingType()
+    {
+        return new JsonException("Any is missing its @type member.");
+    }
+
+    // Reader is on the @type string.
+    private static IProtobufJsonParser ResolvePayloadParser(
+        ref Utf8JsonReader reader, ProtobufParserOptions options, out string typeUrl)
+    {
+        var raw = JsonToken.TryGetRawBytes(reader, out var utf8);
+        if (raw && options.AnyTypes.TryGet(utf8, out typeUrl, out var cached))
+        {
+            return cached;
+        }
+
+        typeUrl = Utf8StringReader.ReadText(ref reader, options);
+        var parser = ResolvePayloadParser(typeUrl, options);
+        if (raw)
+        {
+            options.AnyTypes.Add(utf8, typeUrl, parser);
+        }
+
+        return parser;
     }
 
     private static IProtobufJsonParser ResolvePayloadParser(string typeUrl, ProtobufParserOptions options)
@@ -124,8 +154,8 @@ internal struct AnyReader : IValueReader<Any>
         var typeName = typeUrl[(typeUrl.LastIndexOf('/') + 1)..];
         var descriptor = options.TypeRegistry.Find(typeName)
                          ?? throw new JsonException($"Type '{typeUrl}' is not in the parser's type registry.");
-        return ParsersByDescriptor.GetOrAdd(descriptor, static d =>
-            (IProtobufJsonParser)typeof(ProtobufJsonParser<>).MakeGenericType(d.ClrType)
+        return ParsersByTypeHandle.GetOrAdd(descriptor.ClrType.TypeHandle, static h =>
+            (IProtobufJsonParser)typeof(ProtobufJsonParser<>).MakeGenericType(global::System.Type.GetTypeFromHandle(h)!)
                 .GetField(nameof(ProtobufJsonParser<Empty>.Instance))!.GetValue(null)!);
     }
 }

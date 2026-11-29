@@ -11,6 +11,8 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{8E5B3F2A-6C1D-4E7B-9A2F-3D4C5B6A7E81}"
 	ProjectSection(SolutionItems) = preProject
 		README.md = README.md
+		LICENSE = LICENSE
+		global.json = global.json
 	EndProjectSection
 EndProject
 Global
