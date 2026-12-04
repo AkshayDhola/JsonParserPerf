@@ -16,7 +16,7 @@ internal abstract class FieldBinding<TMessage>
 
     public int OneofIndex { get; }
 
-    protected const int MaxCapacityHint = 1024;
+    internal const int MaxCapacityHint = 1024;
 
     public abstract void Read(ref Utf8JsonReader reader, TMessage message, ProtobufParserOptions options);
 
@@ -46,5 +46,11 @@ internal abstract class FieldBinding<TMessage>
         }
 
         return (FieldBinding<TMessage>)Activator.CreateInstance(binding, field, property)!;
+    }
+    
+    internal static int NextCapacityHint(int hint, int count)
+    {
+        count = Math.Min(count, MaxCapacityHint);
+        return count > hint || count < hint / 4 ? count : hint;
     }
 }

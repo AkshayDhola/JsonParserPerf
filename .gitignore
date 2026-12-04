@@ -50,4 +50,5 @@ _ReSharper*/
 
 # BenchmarkDotNet
 BenchmarkDotNet.Artifacts/
+LineTrace.Artifacts/
 nupkg/

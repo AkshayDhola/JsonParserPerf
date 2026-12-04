@@ -19,12 +19,15 @@ var message = JsonSerializer.Deserialize<MyMessage>(json, options);
 - `JsonParserPerf.ProtobufDataModels`: `.proto` test models
 - `JsonParserPerf.Tests`: unit tests and parity tests against Google's parser
 - `JsonParserPerf.Benchmarks`: BenchmarkDotNet benchmarks
+- `JsonParserPerf.PerfData`: shared benchmark inputs for the Benchmarks and LineTrace projects
+- `JsonParserPerf.LineTrace`: [LineTrace](https://www.nuget.org/packages/LineTrace) line-level profiling
 
 ## Run
 
 ```bash
 dotnet test
 dotnet run -c Release --project JsonParserPerf.Benchmarks -f net10.0 -- --filter '*'
+dotnet run -c Release --project JsonParserPerf.LineTrace
 ```
 
 ## Benchmarks

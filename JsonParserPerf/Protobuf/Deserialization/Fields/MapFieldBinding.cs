@@ -44,12 +44,10 @@ internal sealed class MapFieldBinding<TMessage, TKey, TKeyReader, TValue, TValue
         {
             if (reader.TokenType == JsonTokenType.EndObject)
             {
-                // Grow only: after warm-up the shared binding is no longer written, so parallel parses do not
-                // fight over its cache line.
-                var count = Math.Min(entries.Count, MaxCapacityHint);
-                if (count > _lastCount)
+                var hint = NextCapacityHint(_lastCount, entries.Count);
+                if (hint != _lastCount)
                 {
-                    _lastCount = count;
+                    _lastCount = hint;
                 }
 
                 return;

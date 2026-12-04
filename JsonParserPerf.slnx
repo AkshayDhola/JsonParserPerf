@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="global.json" />
+    <File Path="LICENSE" />
+    <File Path="README.md" />
+  </Folder>
+  <Project Path="JsonParserPerf.Benchmarks/JsonParserPerf.Benchmarks.csproj" />
+  <Project Path="JsonParserPerf.LineTrace/JsonParserPerf.LineTrace.csproj" />
+  <Project Path="JsonParserPerf.PerfData/JsonParserPerf.PerfData.csproj" />
+  <Project Path="JsonParserPerf.ProtobufDataModels/JsonParserPerf.ProtobufDataModels.csproj" />
+  <Project Path="JsonParserPerf.Tests/JsonParserPerf.Tests.csproj" />
+  <Project Path="JsonParserPerf/JsonParserPerf.csproj" />
+</Solution>

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BenchmarkDotNet.Attributes;
+using JsonParserPerf.PerfData;
 using JsonParserPerf.ProtobufDataModels;
 
 namespace JsonParserPerf.Benchmarks;

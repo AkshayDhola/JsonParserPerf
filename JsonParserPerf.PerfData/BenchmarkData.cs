@@ -7,8 +7,9 @@ using JsonParserPerf.Options;
 using JsonParserPerf.Protobuf.Json;
 using JsonParserPerf.ProtobufDataModels;
 
-namespace JsonParserPerf.Benchmarks;
+namespace JsonParserPerf.PerfData;
 
+/// <summary>Shared inputs for the Benchmarks and LineTrace projects.</summary>
 public static class BenchmarkData
 {
     private static readonly string[] FirstNames =
@@ -22,7 +23,7 @@ public static class BenchmarkData
     private static readonly string[] Tags =
         ["premium", "newsletter", "beta", "churn-risk", "enterprise", "mobile", "referral", "vip"];
 
-    private static TypeRegistry Registry { get; } = TypeRegistry.FromFiles(
+    public static TypeRegistry Registry { get; } = TypeRegistry.FromFiles(
         EnumTypesReflection.Descriptor,
         LargePayloadReflection.Descriptor,
         MapTypesReflection.Descriptor,

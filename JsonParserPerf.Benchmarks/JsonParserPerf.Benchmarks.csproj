@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="..\JsonParserPerf\JsonParserPerf.csproj" />
     <ProjectReference Include="..\JsonParserPerf.ProtobufDataModels\JsonParserPerf.ProtobufDataModels.csproj" />
+    <ProjectReference Include="..\JsonParserPerf.PerfData\JsonParserPerf.PerfData.csproj" />
   </ItemGroup>
 
   <ItemGroup>
